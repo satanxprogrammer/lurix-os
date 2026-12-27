@@ -1,0 +1,18 @@
+#!/bin/sh
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+export XDG_SESSION_TYPE=x11
+
+if [ "${SESSION:-xfce}" = "hexface" ]; then
+  exec /usr/lib/hexface/hexface-login x11
+fi
+
+# Run XFCE under its own D-Bus session, then apply the Lurix theme once
+# xfconf/desktop services are available.
+exec dbus-launch --exit-with-session sh -c '
+  startxfce4 &
+  xfce_pid=$!
+  sleep 3
+  /usr/local/bin/lurix-apply-theme || true
+  wait "$xfce_pid"
+'

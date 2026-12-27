@@ -1,0 +1,17 @@
+services:
+  lurix-desktop:
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_HEXFACE: ${INSTALL_HEXFACE:-0}
+    image: lurix-os:local
+    environment:
+      SESSION: ${SESSION:-xfce}
+      VNC_GEOMETRY: ${VNC_GEOMETRY:-1440x900}
+    ports:
+      - "127.0.0.1:6080:6080"
+    init: true
+    restart: unless-stopped
+    shm_size: "256mb"
