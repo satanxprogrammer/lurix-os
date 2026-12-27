@@ -4,7 +4,7 @@ unset SESSION_MANAGER
 unset DBUS_SESSION_BUS_ADDRESS
 export XDG_SESSION_TYPE=x11
 
-if [ "\${SESSION:-xfce}" = "hexface" ]; then
+if [ "${SESSION:-xfce}" = "hexface" ]; then
   exec /usr/lib/hexface/hexface-login x11
 fi
 
