@@ -160,3 +160,132 @@ jobs:
           docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=1 -t lurix-os:hexface .
           docker run --rm --entrypoint /bin/sh lurix-os:hexface -ec \
             'test -x /usr/lib/hexface/hexface-login && test -s /usr/share/doc/lurix/third-party/LGPL-2.0.txt'
+
+
+  hexface-x11-amd64:
+    needs: xfce-vnc-amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build image with the pinned HexFace release
+        run: |
+          docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=1 -t lurix-os:hexface .
+
+      - name: Boot HexFace X11 session, verify managed processes, restart, and capture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; echo "::error::HexFace smoke test failed at: $BASH_COMMAND (exit $status)" >&2; exit "$status"' ERR
+
+          docker run -d --name lurix-hexface \
+            -e SESSION=hexface \
+            -p 127.0.0.1:6080:6080 \
+            lurix-os:hexface
+
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "===== docker ps -a ====="
+              docker ps -a
+              echo "===== container exit code ====="
+              docker inspect -f '{{.State.ExitCode}} (running={{.State.Running}})' lurix-hexface || true
+              echo "===== docker logs lurix-hexface ====="
+              docker logs lurix-hexface || true
+              echo "===== TigerVNC logs ====="
+              docker exec lurix-hexface sh -c \
+                'find /home/lurix/.config/tigervnc /home/lurix/.local/state/tigervnc -type f -name "*.log" -print -exec tail -n 160 {} \;' \
+                2>&1 || true
+              echo "===== process list ====="
+              docker exec lurix-hexface ps -ww -eo pid,ppid,args || true
+            fi
+            docker rm -f lurix-hexface >/dev/null 2>&1 || true
+            return "$status"
+          }
+          trap cleanup EXIT
+
+          wait_for_novnc() {
+            local ready=0
+            for attempt in $(seq 1 90); do
+              if ! docker inspect -f '{{.State.Running}}' lurix-hexface 2>/dev/null | grep -qx true; then
+                echo "HexFace container exited before noVNC became ready." >&2
+                return 1
+              fi
+              if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            test "$ready" = 1
+            docker exec lurix-hexface pgrep -af Xtigervnc
+          }
+
+          show_hexface_processes() {
+            docker exec lurix-hexface ps -ww -eo pid,ppid,args
+          }
+
+          verify_hexface_processes() {
+            local listing role
+            listing="$(show_hexface_processes)"
+            printf '%s\n' "$listing"
+            for role in \
+              --start-session \
+              --session-manager \
+              --session \
+              --panel \
+              --window-manager \
+              --settings-daemon; do
+              if ! grep -F 'hextk-desktop-session' <<< "$listing" | grep -F -- "$role" >/dev/null; then
+                echo "Missing live HexFace process role: $role" >&2
+                return 1
+              fi
+            done
+            echo "All managed HexFace X11 session roles are running."
+          }
+
+          wait_for_hexface_processes() {
+            for attempt in $(seq 1 120); do
+              if verify_hexface_processes >/dev/null 2>&1; then
+                verify_hexface_processes
+                return 0
+              fi
+              if ! docker inspect -f '{{.State.Running}}' lurix-hexface 2>/dev/null | grep -qx true; then
+                echo "HexFace container stopped while waiting for its session processes." >&2
+                return 1
+              fi
+              sleep 2
+            done
+            echo "Timed out waiting for the complete managed HexFace process set." >&2
+            verify_hexface_processes
+            return 1
+          }
+
+          wait_for_novnc
+          wait_for_hexface_processes
+          sleep 5
+          verify_hexface_processes
+
+          echo "Restarting the HexFace container and checking that the complete session returns..."
+          docker restart lurix-hexface
+          wait_for_novnc
+          wait_for_hexface_processes
+          sleep 5
+          verify_hexface_processes
+
+          docker exec --user lurix --env DISPLAY=:1 \
+            lurix-hexface scrot /tmp/lurix-hexface-desktop.png
+          docker exec lurix-hexface test -s /tmp/lurix-hexface-desktop.png
+          docker cp lurix-hexface:/tmp/lurix-hexface-desktop.png \
+            "$GITHUB_WORKSPACE/lurix-hexface-desktop.png"
+          test -s "$GITHUB_WORKSPACE/lurix-hexface-desktop.png"
+
+      - name: Upload HexFace desktop screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: lurix-hexface-desktop-screenshot
+          path: lurix-hexface-desktop.png
+          if-no-files-found: error
+          retention-days: 14
