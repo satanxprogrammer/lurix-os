@@ -20,23 +20,130 @@ jobs:
         run: |
           docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=0 -t lurix-os:ci .
 
-      - name: Boot desktop and verify noVNC endpoint
+      - name: Boot, verify monochrome profile, restart, and capture desktop
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           docker run -d --name lurix-smoke -p 127.0.0.1:6080:6080 lurix-os:ci
-          cleanup() { docker logs lurix-smoke || true; docker rm -f lurix-smoke >/dev/null 2>&1 || true; }
+          cleanup() {
+            docker logs lurix-smoke || true
+            docker rm -f lurix-smoke >/dev/null 2>&1 || true
+          }
           trap cleanup EXIT
-          ready=0
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
-              ready=1
-              break
+
+          wait_for_desktop() {
+            local ready=0
+            for attempt in $(seq 1 60); do
+              if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            test "$ready" = 1
+            docker exec lurix-smoke pgrep -af Xtigervnc
+            docker exec lurix-smoke pgrep -af xfce4-session
+          }
+
+          configure_xfconf_client() {
+            local address
+            for attempt in $(seq 1 30); do
+              address="$(docker exec lurix-smoke cat /home/lurix/.cache/lurix-dbus-address 2>/dev/null || true)"
+              if [ -n "$address" ]; then
+                export LURIX_DBUS_ADDRESS="$address"
+                return 0
+              fi
+              sleep 1
+            done
+            echo "XFCE did not publish its session D-Bus address." >&2
+            return 1
+          }
+
+          xfconf() {
+            docker exec --user lurix --env "DBUS_SESSION_BUS_ADDRESS=$LURIX_DBUS_ADDRESS" \
+              lurix-smoke xfconf-query "$@"
+          }
+
+          assert_black_rgba() {
+            local value
+            value="$(xfconf -c "$1" -p "$2")"
+            python3 -c 'import re,sys; n=[float(x) for x in re.findall(r"-?\d+(?:\.\d+)?",sys.stdin.read())]; assert n[-4:] == [0.0,0.0,0.0,1.0], n' <<< "$value"
+          }
+
+          verify_profile() {
+            configure_xfconf_client
+            test "$(xfconf -c xsettings -p /Net/ThemeName)" = "Adwaita-dark"
+            test "$(xfconf -c xfwm4 -p /general/theme)" = "Lurix-Mono"
+            test "$(xfconf -c xfce4-panel -p /panels/panel-1/background-style)" = "1"
+            assert_black_rgba xfce4-panel /panels/panel-1/background-rgba
+
+            docker exec lurix-smoke dpkg-query -W -f='${Status}' gnome-themes-extra | grep -q 'install ok installed'
+            docker exec lurix-smoke test -s /home/lurix/.config/gtk-3.0/gtk.css
+            docker exec lurix-smoke grep -q '@define-color accent_color #ffffff;' /home/lurix/.config/gtk-3.0/gtk.css
+            docker exec lurix-smoke grep -q 'background-color: #000000;' /home/lurix/.config/gtk-3.0/gtk.css
+            docker exec lurix-smoke grep -q 'ColorBackground=#000000' /home/lurix/.config/xfce4/terminal/terminalrc
+            docker exec lurix-smoke grep -q 'ColorForeground=#FFFFFF' /home/lurix/.config/xfce4/terminal/terminalrc
+            docker exec lurix-smoke test -s /usr/share/themes/Lurix-Mono/xfwm4/themerc
+
+            docker exec lurix-smoke python3 -c '
+          from pathlib import Path
+          import re
+          root = Path("/usr/share/themes/Lurix-Mono/xfwm4")
+          files = list(root.rglob("*.xpm"))
+          assert files, "no XFWM XPM decoration assets"
+          colors = [(path, value) for path in files
+                    for value in re.findall(r"#([0-9a-fA-F]{6})", path.read_text())
+                    if len({value[0:2].lower(), value[2:4].lower(), value[4:6].lower()}) != 1]
+          assert not colors, f"non-grayscale XFWM colors found: {colors[:5]}"
+          '
+
+            local workspace_count
+            local wallpaper
+            workspace_count="$(xfconf -c xfwm4 -p /general/workspace_count)"
+            [[ "$workspace_count" =~ ^[0-9]+$ ]] && (( workspace_count > 0 ))
+            if docker exec lurix-smoke test -f /usr/share/backgrounds/lurix/default.png; then
+              wallpaper=/usr/share/backgrounds/lurix/default.png
+            else
+              wallpaper=""
             fi
-            sleep 2
-          done
-          test "$ready" = 1
-          docker exec lurix-smoke pgrep -af Xtigervnc
-          docker exec lurix-smoke pgrep -af xfce4-session
+
+            test "$(xfconf -c xfce4-desktop -p /backdrop/single-workspace-mode)" = "false"
+            for workspace in $(seq 0 $((workspace_count - 1))); do
+              base="/backdrop/screen0/monitorVNC-0/workspace${workspace}"
+              test "$(xfconf -c xfce4-desktop -p "$base/last-image")" = "$wallpaper"
+              test "$(xfconf -c xfce4-desktop -p "$base/color-style")" = "0"
+              if [ -n "$wallpaper" ]; then
+                test "$(xfconf -c xfce4-desktop -p "$base/image-style")" = "5"
+              else
+                test "$(xfconf -c xfce4-desktop -p "$base/image-style")" = "0"
+              fi
+              assert_black_rgba xfce4-desktop "$base/rgba1"
+            done
+            echo "Verified Adwaita-dark plus monochrome GTK/panel/terminal/XFWM and all VNC workspace backdrops."
+          }
+
+          wait_for_desktop
+          verify_profile
+
+          echo "Restarting the desktop container and repeating the checks..."
+          docker restart lurix-smoke
+          wait_for_desktop
+          verify_profile
+
+          docker exec --user lurix --env DISPLAY=:1 \
+            --env "DBUS_SESSION_BUS_ADDRESS=$LURIX_DBUS_ADDRESS" \
+            lurix-smoke scrot /tmp/lurix-desktop.png
+          docker exec lurix-smoke test -s /tmp/lurix-desktop.png
+          docker cp lurix-smoke:/tmp/lurix-desktop.png "$GITHUB_WORKSPACE/lurix-desktop.png"
+          test -s "$GITHUB_WORKSPACE/lurix-desktop.png"
+
+      - name: Upload XFCE desktop screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: lurix-xfce-desktop-screenshot
+          path: lurix-desktop.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build and verify the pinned HexFace release package
         run: |
