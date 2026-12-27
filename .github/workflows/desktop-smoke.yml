@@ -289,3 +289,66 @@ jobs:
           path: lurix-hexface-desktop.png
           if-no-files-found: error
           retention-days: 14
+
+
+  mesa-software-rendering:
+    needs: [xfce-vnc-amd64, hexface-x11-amd64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build default software-rendering image
+        run: |
+          docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=0 -t lurix-os:mesa-ci .
+
+      - name: Boot without DRI and record OpenGL llvmpipe plus Vulkan lavapipe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; echo "::error::Mesa renderer test failed at: $BASH_COMMAND (exit $status)" >&2; exit "$status"' ERR
+          docker run -d --name lurix-mesa -p 127.0.0.1:6080:6080 lurix-os:mesa-ci
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "===== docker ps -a ====="
+              docker ps -a
+              echo "===== container exit code ====="
+              docker inspect -f '{{.State.ExitCode}} (running={{.State.Running}})' lurix-mesa || true
+              echo "===== docker logs ====="
+              docker logs lurix-mesa || true
+            fi
+            docker rm -f lurix-mesa >/dev/null 2>&1 || true
+            return "$status"
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec lurix-mesa test ! -e /dev/dri
+          docker exec lurix-mesa sh -c 'test "$LIBGL_ALWAYS_SOFTWARE" = true'
+          docker exec lurix-mesa sh -c 'test "$GALLIUM_DRIVER" = llvmpipe'
+          docker exec lurix-mesa sh -c 'test "$VK_ICD_FILENAMES" = /usr/share/vulkan/icd.d/lvp_icd.x86_64.json'
+          docker exec lurix-mesa sh -c 'test -s "$VK_ICD_FILENAMES"'
+          docker exec --user lurix --env DISPLAY=:1 lurix-mesa \
+            /usr/local/bin/lurix-renderer-report /tmp/lurix-renderers.txt \
+            | tee "$GITHUB_WORKSPACE/lurix-renderers.txt"
+          grep -qi '^OpenGL renderer:.*llvmpipe' "$GITHUB_WORKSPACE/lurix-renderers.txt"
+          grep -Eqi '^Vulkan (device|driver):.*(llvmpipe|lavapipe|lvp)' "$GITHUB_WORKSPACE/lurix-renderers.txt"
+          docker exec lurix-mesa test -s /tmp/lurix-renderers.txt
+
+      - name: Upload software renderer report
+        uses: actions/upload-artifact@v4
+        with:
+          name: lurix-software-renderer-report
+          path: lurix-renderers.txt
+          if-no-files-found: error
+          retention-days: 14

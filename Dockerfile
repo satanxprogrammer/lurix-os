@@ -7,7 +7,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     USER=lurix \
     DISPLAY=:1 \
     SESSION=xfce \
-    VNC_GEOMETRY=1440x900
+    VNC_GEOMETRY=1440x900 \
+    LIBGL_ALWAYS_SOFTWARE=true \
+    GALLIUM_DRIVER=llvmpipe \
+    VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl coreutils dbus-x11 util-linux \
@@ -15,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       adwaita-icon-theme gnome-themes-extra fonts-dejavu-core \
       tigervnc-standalone-server tigervnc-tools \
       novnc websockify scrot python3 \
+      libgl1-mesa-dri mesa-utils mesa-vulkan-drivers vulkan-tools \
       x11-xserver-utils xauth procps \
     && rm -rf /var/lib/apt/lists/*
 
@@ -43,9 +47,10 @@ COPY docker/vnc-supervisor.sh /usr/local/bin/lurix-vnc-supervisor
 COPY docker/xstartup /usr/local/bin/lurix-xstartup
 COPY docker/apply-theme.sh /usr/local/bin/lurix-apply-theme
 COPY docker/install-hexface.sh /usr/local/sbin/lurix-install-hexface
+COPY docker/renderer-report.sh /usr/local/bin/lurix-renderer-report
 RUN chmod 0755 /usr/local/bin/lurix-entrypoint /usr/local/bin/lurix-vnc-supervisor \
       /usr/local/bin/lurix-xstartup /usr/local/bin/lurix-apply-theme \
-      /usr/local/sbin/lurix-install-hexface
+      /usr/local/sbin/lurix-install-hexface /usr/local/bin/lurix-renderer-report
 
 ARG INSTALL_HEXFACE=0
 RUN if [ "$INSTALL_HEXFACE" = "1" ]; then /usr/local/sbin/lurix-install-hexface; \

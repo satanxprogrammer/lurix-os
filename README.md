@@ -42,6 +42,29 @@ with `/usr/lib/hexface/hexface-login x11`.
 
 Return to XFCE with `SESSION=xfce docker compose up -d`.
 
+## Rendering
+
+The default container uses Mesa CPU software rendering and does not require a
+GPU or /dev/dri device.
+
+- OpenGL uses llvmpipe (LIBGL_ALWAYS_SOFTWARE=true, GALLIUM_DRIVER=llvmpipe).
+- Vulkan uses Mesa lavapipe through the lvp_icd.x86_64.json ICD manifest.
+
+The mesa-software-rendering Actions job records the active OpenGL and Vulkan
+device/driver and asserts that the software renderers are selected. This is a
+software-renderer check, not a GPU-acceleration test.
+
+For hosts that have /dev/dri, the optional Compose override passes the device
+through and removes the forced software-renderer selections so Mesa/the Vulkan
+loader can choose a host driver. Before starting, set VIDEO_GID and RENDER_GID
+to the numeric group IDs that own /dev/dri/card0 and /dev/dri/renderD128. Then
+run Compose with both compose.yaml and compose.dri.yaml.
+
+Use that override only on a host with both device nodes. The numeric group IDs
+allow the unprivileged lurix desktop process to retain host device access.
+The optional DRI path is not exercised by the CPU-only CI renderer test; no
+hardware acceleration is claimed.
+
 ## Configuration
 
 - `SESSION=xfce` (default) or `SESSION=hexface`

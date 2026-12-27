@@ -29,4 +29,4 @@ chown -R lurix:lurix "$HOME/.config" "$HOME/.local" "$HOME/.cache"
 
 # The VNC server and session are unprivileged; this entrypoint only performs
 # the stale-socket cleanup that requires root.
-exec su -s /bin/sh -c "exec /usr/local/bin/lurix-vnc-supervisor" lurix
+exec setpriv --reuid="$(id -u lurix)" --regid="$(id -g lurix)" --keep-groups -- /usr/local/bin/lurix-vnc-supervisor
