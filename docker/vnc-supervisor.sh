@@ -12,7 +12,7 @@ tigervncserver :1 \
   -autokill \
   -localhost yes \
   -SecurityTypes None \
-  -geometry "\${VNC_GEOMETRY:-1440x900}" \
+  -geometry "${VNC_GEOMETRY:-1440x900}" \
   -depth 24 \
   -xstartup "$HOME/.vnc/xstartup" &
 vnc_pid=$!
