@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if [ "\${SESSION:-xfce}" = "hexface" ] && [ ! -x /usr/lib/hexface/hexface-login ]; then
+if [ "${SESSION:-xfce}" = "hexface" ] && [ ! -x /usr/lib/hexface/hexface-login ]; then
   echo "SESSION=hexface requested, but HexFace is not installed." >&2
   echo "Build with INSTALL_HEXFACE=1 before selecting this session." >&2
   exit 1
