@@ -11,7 +11,7 @@ permissions:
 jobs:
   xfce-vnc-amd64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -37,3 +37,9 @@ jobs:
           test "$ready" = 1
           docker exec lurix-smoke pgrep -af Xtigervnc
           docker exec lurix-smoke pgrep -af xfce4-session
+
+      - name: Build and verify the pinned HexFace release package
+        run: |
+          docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=1 -t lurix-os:hexface .
+          docker run --rm --entrypoint /bin/sh lurix-os:hexface -ec \
+            'test -x /usr/lib/hexface/hexface-login && test -s /usr/share/doc/lurix/third-party/LGPL-2.0.txt'
