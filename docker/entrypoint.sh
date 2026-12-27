@@ -1,23 +1,22 @@
 #!/bin/sh
 set -eu
 
-if [ "${SESSION:-xfce}" = "hexface" ] && [ ! -x /usr/lib/hexface/hexface-login ]; then
+if [ "\${SESSION:-xfce}" = "hexface" ] && [ ! -x /usr/lib/hexface/hexface-login ]; then
   echo "SESSION=hexface requested, but HexFace is not installed." >&2
   echo "Build with INSTALL_HEXFACE=1 before selecting this session." >&2
   exit 1
 fi
 
-mkdir -p "$HOME/.vnc"
-cp /usr/local/bin/lurix-xstartup "$HOME/.vnc/xstartup"
-chmod 0755 "$HOME/.vnc/xstartup"
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Lurix entrypoint must start as root to clear stale X11 lock/socket files safely." >&2
+  exit 1
+fi
 
-# VNC is loopback-only inside the container. Compose publishes only the noVNC
-# HTTP/WebSocket endpoint on the host's 127.0.0.1 interface.
-tigervncserver :1 \
-  -localhost yes \
-  -SecurityTypes None \
-  -geometry "${VNC_GEOMETRY:-1440x900}" \
-  -depth 24 \
-  -xstartup "$HOME/.vnc/xstartup"
+# Remove only the stale display-:1 lock/socket; the container owns this display.
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
+install -d -o lurix -g lurix "$HOME/.vnc" "$HOME/.config" "$HOME/.cache"
+chown -R lurix:lurix "$HOME/.vnc" "$HOME/.config" "$HOME/.cache"
 
-exec websockify --web=/usr/share/novnc 6080 127.0.0.1:5901
+# The VNC server and session are unprivileged; this entrypoint only performs
+# the stale-socket cleanup that requires root.
+exec su -s /bin/sh -c "exec /usr/local/bin/lurix-vnc-supervisor" lurix
