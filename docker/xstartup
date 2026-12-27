@@ -8,12 +8,15 @@ if [ "${SESSION:-xfce}" = "hexface" ]; then
   exec /usr/lib/hexface/hexface-login x11
 fi
 
-# Write the GTK/terminal override files before GTK applications launch.
-# xfconf properties are applied once the session bus and XFCE settings daemon
-# are available.
+# A marker from a previous container start must never satisfy the smoke test.
+mkdir -p "$HOME/.cache" "$HOME/.config/tigervnc"
+rm -f "$HOME/.cache/lurix-theme.done" "$HOME/.cache/lurix-dbus-address"
+
+# Write GTK/terminal overrides before GTK applications launch. XFConf is
+# applied after XFCE's settings daemon is available; the apply script writes
+# the done marker only after every requested property has been committed.
 /usr/local/bin/lurix-apply-theme files-only
 exec dbus-launch --exit-with-session sh -c '
-  mkdir -p "$HOME/.cache"
   printf "%s\n" "$DBUS_SESSION_BUS_ADDRESS" > "$HOME/.cache/lurix-dbus-address"
   startxfce4 &
   xfce_pid=$!

@@ -20,9 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Do not assume UID 1000 is free: Ubuntu cloud/container bases can reserve it.
 RUN useradd --create-home --shell /bin/bash --user-group lurix \
-    && install -d -o lurix -g lurix /home/lurix/.vnc \
-    && install -d -o lurix -g lurix /home/lurix/.config/gtk-3.0 \
-       /home/lurix/.config/xfce4/terminal /home/lurix/.cache \
+    && install -d -o lurix -g lurix /home/lurix/.config/tigervnc \
+       /home/lurix/.config/gtk-3.0 /home/lurix/.config/xfce4/terminal \
+       /home/lurix/.local/state/tigervnc /home/lurix/.cache \
     && install -d /usr/share/backgrounds/lurix /usr/share/doc/lurix/third-party \
     && if [ -f /usr/share/common-licenses/LGPL-2 ]; then \
          cp /usr/share/common-licenses/LGPL-2 /usr/share/doc/lurix/third-party/LGPL-2.0.txt; \

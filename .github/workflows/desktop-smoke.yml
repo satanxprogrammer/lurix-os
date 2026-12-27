@@ -46,20 +46,23 @@ jobs:
             docker exec lurix-smoke pgrep -af xfce4-session
           }
 
-          configure_xfconf_client() {
-            local address theme
-            for attempt in $(seq 1 45); do
-              address="$(docker exec lurix-smoke cat /home/lurix/.cache/lurix-dbus-address 2>/dev/null || true)"
-              if [ -n "$address" ]; then
-                export LURIX_DBUS_ADDRESS="$address"
-                theme="$(docker exec --user lurix --env "DBUS_SESSION_BUS_ADDRESS=$LURIX_DBUS_ADDRESS" lurix-smoke xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)"
-                if [ "$theme" = "Adwaita-dark" ]; then
-                  return 0
+          wait_for_theme_done() {
+            local address
+            for attempt in $(seq 1 90); do
+              if docker exec lurix-smoke test -s /home/lurix/.cache/lurix-theme.done 2>/dev/null \
+                 && docker exec lurix-smoke test -s /home/lurix/.cache/lurix-dbus-address 2>/dev/null; then
+                address="$(docker exec lurix-smoke cat /home/lurix/.cache/lurix-dbus-address)"
+                if [ -n "$address" ]; then
+                  export LURIX_DBUS_ADDRESS="$address"
+                  if docker exec --user lurix --env "DBUS_SESSION_BUS_ADDRESS=$LURIX_DBUS_ADDRESS" \
+                    lurix-smoke xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null | grep -qx 'Adwaita-dark'; then
+                    return 0
+                  fi
                 fi
               fi
               sleep 1
             done
-            echo "XFCE xfconf did not become ready with the Adwaita-dark profile." >&2
+            echo "XFCE did not write the completed theme marker or expose its D-Bus session." >&2
             return 1
           }
 
@@ -75,7 +78,7 @@ jobs:
           }
 
           verify_profile() {
-            configure_xfconf_client
+            wait_for_theme_done
             test "$(xfconf -c xsettings -p /Net/ThemeName)" = "Adwaita-dark"
             test "$(xfconf -c xfwm4 -p /general/theme)" = "Lurix-Mono"
             test "$(xfconf -c xfce4-panel -p /panels/panel-1/background-style)" = "1"
@@ -130,6 +133,9 @@ jobs:
           verify_profile
 
           echo "Restarting the desktop container and repeating the checks..."
+          docker exec --user lurix lurix-smoke rm -f \
+            /home/lurix/.cache/lurix-theme.done \
+            /home/lurix/.cache/lurix-dbus-address
           docker restart lurix-smoke
           wait_for_desktop
           verify_profile

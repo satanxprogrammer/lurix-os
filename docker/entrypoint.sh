@@ -14,8 +14,18 @@ fi
 
 # Remove only the stale display-:1 lock/socket; the container owns this display.
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
-install -d -o lurix -g lurix "$HOME/.vnc" "$HOME/.config" "$HOME/.cache"
-chown -R lurix:lurix "$HOME/.vnc" "$HOME/.config" "$HOME/.cache"
+
+# TigerVNC 1.15 uses XDG paths. Remove the unused legacy directory so its
+# migration code never tries to move it again on a container restart.
+rm -rf "$HOME/.vnc"
+install -d -o lurix -g lurix \
+  "$HOME/.config" \
+  "$HOME/.config/tigervnc" \
+  "$HOME/.config/gtk-3.0" \
+  "$HOME/.config/xfce4/terminal" \
+  "$HOME/.local/state/tigervnc" \
+  "$HOME/.cache"
+chown -R lurix:lurix "$HOME/.config" "$HOME/.local" "$HOME/.cache"
 
 # The VNC server and session are unprivileged; this entrypoint only performs
 # the stale-socket cleanup that requires root.

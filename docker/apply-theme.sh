@@ -161,6 +161,11 @@ apply_xfconf_theme() {
     set_black_rgba xfce4-desktop "$backdrop/rgba1"
     workspace=$((workspace + 1))
   done
+
+  # The smoke test waits for this marker; write it only after every theme,
+  # panel, window-manager, and wallpaper property has been set successfully.
+  mkdir -p "$HOME/.cache"
+  printf 'complete\n' > "$HOME/.cache/lurix-theme.done"
 }
 
 case "${1:-all}" in
