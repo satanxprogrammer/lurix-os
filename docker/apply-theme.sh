@@ -163,7 +163,7 @@ apply_xfconf_theme() {
   done
 }
 
-case "\${1:-all}" in
+case "${1:-all}" in
   files-only) write_user_theme_files ;;
   xfconf-only) apply_xfconf_theme ;;
   all) write_user_theme_files; apply_xfconf_theme ;;
