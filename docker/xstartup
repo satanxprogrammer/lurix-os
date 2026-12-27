@@ -1,18 +1,23 @@
 #!/bin/sh
+set -eu
 unset SESSION_MANAGER
 unset DBUS_SESSION_BUS_ADDRESS
 export XDG_SESSION_TYPE=x11
 
-if [ "${SESSION:-xfce}" = "hexface" ]; then
+if [ "\${SESSION:-xfce}" = "hexface" ]; then
   exec /usr/lib/hexface/hexface-login x11
 fi
 
-# Run XFCE under its own D-Bus session, then apply the Lurix theme once
-# xfconf/desktop services are available.
+# Write the GTK/terminal override files before GTK applications launch.
+# xfconf properties are applied once the session bus and XFCE settings daemon
+# are available.
+/usr/local/bin/lurix-apply-theme files-only
 exec dbus-launch --exit-with-session sh -c '
+  mkdir -p "$HOME/.cache"
+  printf "%s\n" "$DBUS_SESSION_BUS_ADDRESS" > "$HOME/.cache/lurix-dbus-address"
   startxfce4 &
   xfce_pid=$!
   sleep 3
-  /usr/local/bin/lurix-apply-theme || true
+  /usr/local/bin/lurix-apply-theme xfconf-only
   wait "$xfce_pid"
 '
