@@ -1,0 +1,39 @@
+name: Desktop image smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  xfce-vnc-amd64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build Ubuntu 26.04 desktop base
+        run: |
+          docker build --platform linux/amd64 --build-arg INSTALL_HEXFACE=0 -t lurix-os:ci .
+
+      - name: Boot desktop and verify noVNC endpoint
+        run: |
+          set -eu
+          docker run -d --name lurix-smoke -p 127.0.0.1:6080:6080 lurix-os:ci
+          cleanup() { docker logs lurix-smoke || true; docker rm -f lurix-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec lurix-smoke pgrep -af Xtigervnc
+          docker exec lurix-smoke pgrep -af xfce4-session
