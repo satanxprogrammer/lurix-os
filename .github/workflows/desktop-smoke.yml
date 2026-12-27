@@ -23,7 +23,8 @@ jobs:
       - name: Boot, verify monochrome profile, restart, and capture desktop
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'status=$?; echo "::error::Smoke test failed at: $BASH_COMMAND (exit $status)" >&2; exit "$status"' ERR
           docker run -d --name lurix-smoke -p 127.0.0.1:6080:6080 lurix-os:ci
           cleanup() {
             docker logs lurix-smoke || true
@@ -46,16 +47,19 @@ jobs:
           }
 
           configure_xfconf_client() {
-            local address
-            for attempt in $(seq 1 30); do
+            local address theme
+            for attempt in $(seq 1 45); do
               address="$(docker exec lurix-smoke cat /home/lurix/.cache/lurix-dbus-address 2>/dev/null || true)"
               if [ -n "$address" ]; then
                 export LURIX_DBUS_ADDRESS="$address"
-                return 0
+                theme="$(docker exec --user lurix --env "DBUS_SESSION_BUS_ADDRESS=$LURIX_DBUS_ADDRESS" lurix-smoke xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)"
+                if [ "$theme" = "Adwaita-dark" ]; then
+                  return 0
+                fi
               fi
               sleep 1
             done
-            echo "XFCE did not publish its session D-Bus address." >&2
+            echo "XFCE xfconf did not become ready with the Adwaita-dark profile." >&2
             return 1
           }
 
